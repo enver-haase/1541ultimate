@@ -161,7 +161,7 @@ static void move_sys_clock()
         }
         LATTICE_PLL_PULSE = 1;
     }
-    LATTICE_PLL_SELECT = 5; // reverse CLKOS2 (sys clock)
+    LATTICE_PLL_SELECT = 1; // experiment: two more steps delayed (PHASEDIR = 0) instead of advanced
     LATTICE_PLL_PULSE = 1;
     LATTICE_PLL_PULSE = 1;
     for(int j=0;j<1000;j++) {
