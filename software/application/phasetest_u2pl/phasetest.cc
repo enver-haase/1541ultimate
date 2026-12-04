@@ -63,11 +63,13 @@ static uint32_t ram_test(volatile uint32_t *buf)
         for (uint32_t i = 0; i < TEST_WORDS; i++) {
             buf[i] = (i * 0x9E3779B1) ^ modifier;
         }
+        console_print(screen, ".");  // progress: frozen dots mean a hang
         for (uint32_t i = 0; i < TEST_WORDS; i++) {
             if (buf[i] != ((i * 0x9E3779B1) ^ modifier)) {
                 errors++;
             }
         }
+        console_print(screen, ".");
     }
     return errors;
 }
@@ -76,7 +78,7 @@ static uint32_t ram_test(volatile uint32_t *buf)
 static bool test_step(volatile uint32_t *buf, int offset)
 {
     uint8_t measure = LATTICE_PLL_MEASURE2;
-    console_print(screen, "%c%d (%c%d.%03d ns): meas %02x, ",
+    console_print(screen, "%c%d (%c%d.%03d ns): %02x ",
             offset < 0 ? '-' : '+', abs(offset), offset < 0 ? '-' : '+',
             (abs(offset) * 208) / 1000, (abs(offset) * 208) % 1000, measure);
     uint32_t errors = ram_test(buf);
@@ -130,7 +132,7 @@ static void run_test(void)
     setup("\033\025** U2+L sys_clock Phase Test **\n\033\037");
 
     console_print(screen, "Steps of 0.208 ns, 4 MB RAM test each.\n"
-                          "No flash writes. Hangs: power-cycle.\n");
+                          "Dots stop = hung there. Power-cycle.\n");
 
     static const char *modes[] = { "Alternating: nearer limit", "Earlier only (-1, -2, ...)",
                                    "Later only (+1, +2, ...)" };
@@ -178,7 +180,7 @@ static void run_test(void)
     }
 
     move_to(0);
-    console_print(screen, "Back at 0: ");
+    console_print(screen, "Back: ");
     test_step(buf, 0);
 
     if (failed) {
