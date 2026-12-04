@@ -34,7 +34,8 @@
 
 #define TEST_WORDS     (1024 * 1024)   // 4 MB, far larger than any cache
 #define TEST_PASSES    4
-#define MAX_STEPS      6
+#define MAX_ALTERNATE  6               // alternating: two lines per distance
+#define MAX_STEPS      12              // one side
 
 static Screen *screen;
 static UserInterface *user_interface;
@@ -135,9 +136,9 @@ static void run_test(void)
                           "Dots stop = hung there. Power-cycle.\n");
 
     static const char *modes[] = { "Alternating: nearer limit", "Earlier only (-1, -2, ...)",
-                                   "Later only (+1, +2, ...)" };
-    int mode = user_interface->choice("Which way?", modes, 3);
-    if ((mode < 0) || (mode > 2)) {
+                                   "Later only (+1, +2, ...)", "Earlier from -5 (-5, -6, ...)" };
+    int mode = user_interface->choice("Which way?", modes, 4);
+    if ((mode < 0) || (mode > 3)) {
         return;
     }
     // The choice box leaves its frame behind; clear the rows it used.
@@ -158,7 +159,15 @@ static void run_test(void)
     bool ok = test_step(buf, 0);
     int failed = 0;     // 0: no step failed within MAX_STEPS
     int margin = 0;     // largest distance that passed on every side tried
-    for (int distance = 1; ok && (distance <= MAX_STEPS); distance++) {
+    int first = 1;
+    int last = (mode == 0) ? MAX_ALTERNATE : MAX_STEPS;
+    if (mode == 3) {
+        // For a build whose near steps are already known: -1 to -4 are passed over, not tested
+        first = 5;
+        margin = 4;
+        console_print(screen, "-1 to -4 not tested.\n");
+    }
+    for (int distance = first; ok && (distance <= last); distance++) {
         for (int side = 0; ok && (side < 2); side++) {
             int target;
             if (mode == 0) {
@@ -166,7 +175,7 @@ static void run_test(void)
             } else if (side == 1) {
                 continue;
             } else {
-                target = (mode == 1) ? -distance : distance;
+                target = (mode == 2) ? distance : -distance;
             }
             move_to(target);
             ok = test_step(buf, target);
@@ -186,7 +195,7 @@ static void run_test(void)
     if (failed) {
         console_print(screen, "\033\025Failed at %c%d. ", failed < 0 ? '-' : '+', abs(failed));
     } else {
-        console_print(screen, "\033\025None failed to %d. ", MAX_STEPS);
+        console_print(screen, "\033\025None failed to %d. ", last);
     }
     console_print(screen, "Margin %d (%d.%03d ns)\033\037\n", margin, (margin * 208) / 1000, (margin * 208) % 1000);
     console_print(screen, "Please take a photo, then power-cycle.\n");
