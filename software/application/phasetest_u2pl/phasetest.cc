@@ -10,9 +10,11 @@
  * the sampled sys_clock edge meets the half_clock edge. The proposed change ends two
  * steps delayed instead, which is +4 steps from where this program starts.
  *
- * The first run on hardware passed 0 to +4 and hung at +5. This version therefore
- * looks at the advanced side first, down to -4, and stops the delayed side at +4.
- * Each step is announced before its test, so a hang shows which step it was.
+ * It asks which way to go. Alternating (+1, -1, +2, -2, ...) stops at the first
+ * step that fails on either side, so one run gives the margin to the nearer limit.
+ * Earlier only and later only find the limit on one side. A hang ends a run, so the
+ * other side needs a run of its own. Each step is announced before its test, so a
+ * hang shows which step it was.
  */
 
 #include <stdio.h>
@@ -32,8 +34,7 @@
 
 #define TEST_WORDS     (1024 * 1024)   // 4 MB, far larger than any cache
 #define TEST_PASSES    4
-#define MAX_DELAYED    4               // +4 is the proposed calibration point; +5 hung
-#define MAX_ADVANCED   4
+#define MAX_STEPS      6
 
 static Screen *screen;
 static UserInterface *user_interface;
@@ -110,6 +111,20 @@ static void setup(const char *title)
     screen->move_cursor(0, 2);
 }
 
+static int current;    // steps from the calibrated point; delayed is positive
+
+static void move_to(int target)
+{
+    while (current < target) {
+        pll_step(true);
+        current++;
+    }
+    while (current > target) {
+        pll_step(false);
+        current--;
+    }
+}
+
 static void run_test(void)
 {
     setup("\033\025** U2+L sys_clock Phase Test **\n\033\037");
@@ -119,9 +134,13 @@ static void run_test(void)
                           "Writes nothing to flash.\n"
                           "If it hangs: power-cycle.\n\n");
 
-    if (user_interface->popup("Start phase test?", BUTTON_YES | BUTTON_NO) != BUTTON_YES) {
+    static const char *modes[] = { "Alternating: nearer limit", "Earlier only (-1, -2, ...)",
+                                   "Later only (+1, +2, ...)" };
+    int mode = user_interface->choice("Which way?", modes, 3);
+    if ((mode < 0) || (mode > 2)) {
         return;
     }
+    console_print(screen, "%s\n", modes[mode]);
 
     volatile uint32_t *buf = (volatile uint32_t *)malloc(TEST_WORDS * sizeof(uint32_t));
     if (!buf) {
@@ -129,42 +148,41 @@ static void run_test(void)
         return;
     }
 
-    int offset = 0;
-    bool ok = test_step(buf, offset);
-
-    // Advanced side first: this makes the sys -> half hold race worse
-    while (ok && offset > -MAX_ADVANCED) {
-        pll_step(false);
-        offset--;
-        ok = test_step(buf, offset);
+    current = 0;
+    bool ok = test_step(buf, 0);
+    int failed = 0;     // 0: no step failed within MAX_STEPS
+    int margin = 0;     // largest distance that passed on every side tried
+    for (int distance = 1; ok && (distance <= MAX_STEPS); distance++) {
+        for (int side = 0; ok && (side < 2); side++) {
+            int target;
+            if (mode == 0) {
+                target = side ? -distance : distance;
+            } else if (side == 1) {
+                continue;
+            } else {
+                target = (mode == 1) ? -distance : distance;
+            }
+            move_to(target);
+            ok = test_step(buf, target);
+            if (!ok) {
+                failed = target;
+            }
+        }
+        if (ok) {
+            margin = distance;
+        }
     }
-    int last_advanced_ok = ok ? offset : offset + 1;
 
-    while (offset < 0) {
-        pll_step(true);
-        offset++;
-    }
+    move_to(0);
     console_print(screen, "Back at 0: ");
-    test_step(buf, offset);
+    test_step(buf, 0);
 
-    // Delayed side last, up to the proposed point +4
-    ok = true;
-    while (ok && offset < MAX_DELAYED) {
-        pll_step(true);
-        offset++;
-        ok = test_step(buf, offset);
+    if (failed) {
+        console_print(screen, "\n\033\025First failure at %c%d steps.\033\037\n", failed < 0 ? '-' : '+', abs(failed));
+    } else {
+        console_print(screen, "\n\033\025No failure up to %d steps.\033\037\n", MAX_STEPS);
     }
-    int last_delayed_ok = ok ? offset : offset - 1;
-
-    while (offset > 0) {
-        pll_step(false);
-        offset--;
-    }
-    console_print(screen, "Back at 0: ");
-    test_step(buf, offset);
-
-    console_print(screen, "\n\033\025Clean from %d to +%d steps.\033\037\n", last_advanced_ok, last_delayed_ok);
-    console_print(screen, "Proposed point +4: %s\n", last_delayed_ok >= 4 ? "PASSED" : "FAILED");
+    console_print(screen, "Margin: %d steps (%d.%03d ns)\n", margin, (margin * 208) / 1000, (margin * 208) % 1000);
     console_print(screen, "\nPlease take a photo, then power-cycle.\n");
     free((void *)buf);
 }
