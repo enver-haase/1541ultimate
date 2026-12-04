@@ -9,6 +9,10 @@
  * The boot loader's move_sys_clock() ends two steps advanced from the point where
  * the sampled sys_clock edge meets the half_clock edge. The proposed change ends two
  * steps delayed instead, which is +4 steps from where this program starts.
+ *
+ * The first run on hardware passed 0 to +4 and hung at +5. This version therefore
+ * looks at the advanced side first, down to -4, and stops the delayed side at +4.
+ * Each step is announced before its test, so a hang shows which step it was.
  */
 
 #include <stdio.h>
@@ -28,8 +32,8 @@
 
 #define TEST_WORDS     (1024 * 1024)   // 4 MB, far larger than any cache
 #define TEST_PASSES    4
-#define MAX_DELAYED    6               // +4 is the proposed calibration point
-#define MAX_ADVANCED   2
+#define MAX_DELAYED    4               // +4 is the proposed calibration point; +5 hung
+#define MAX_ADVANCED   4
 
 static Screen *screen;
 static UserInterface *user_interface;
@@ -71,11 +75,13 @@ static uint32_t ram_test(volatile uint32_t *buf)
 static bool test_step(volatile uint32_t *buf, int offset)
 {
     uint8_t measure = LATTICE_PLL_MEASURE2;
-    uint32_t errors = ram_test(buf);
-    console_print(screen, "%c%d steps (%c%d.%03d ns): meas %02x, %s",
+    console_print(screen, "%c%d steps (%c%d.%03d ns): meas %02x, ",
             offset < 0 ? '-' : '+', abs(offset), offset < 0 ? '-' : '+',
-            (abs(offset) * 208) / 1000, (abs(offset) * 208) % 1000, measure,
-            errors ? "" : "OK\n");
+            (abs(offset) * 208) / 1000, (abs(offset) * 208) % 1000, measure);
+    uint32_t errors = ram_test(buf);
+    if (!errors) {
+        console_print(screen, "OK\n");
+    }
     if (errors) {
         console_print(screen, "\033\022%u ERRORS\033\037\n", errors);
     }
@@ -126,23 +132,7 @@ static void run_test(void)
     int offset = 0;
     bool ok = test_step(buf, offset);
 
-    // Delayed side first: +4 is the proposed calibration point
-    while (ok && offset < MAX_DELAYED) {
-        pll_step(true);
-        offset++;
-        ok = test_step(buf, offset);
-    }
-    int last_delayed_ok = ok ? offset : offset - 1;
-
-    while (offset > 0) {
-        pll_step(false);
-        offset--;
-    }
-    console_print(screen, "Back at 0: ");
-    test_step(buf, offset);
-
-    // Advanced side last: this makes the sys -> half hold race worse
-    ok = true;
+    // Advanced side first: this makes the sys -> half hold race worse
     while (ok && offset > -MAX_ADVANCED) {
         pll_step(false);
         offset--;
@@ -153,6 +143,22 @@ static void run_test(void)
     while (offset < 0) {
         pll_step(true);
         offset++;
+    }
+    console_print(screen, "Back at 0: ");
+    test_step(buf, offset);
+
+    // Delayed side last, up to the proposed point +4
+    ok = true;
+    while (ok && offset < MAX_DELAYED) {
+        pll_step(true);
+        offset++;
+        ok = test_step(buf, offset);
+    }
+    int last_delayed_ok = ok ? offset : offset - 1;
+
+    while (offset > 0) {
+        pll_step(false);
+        offset--;
     }
     console_print(screen, "Back at 0: ");
     test_step(buf, offset);
