@@ -76,7 +76,7 @@ static uint32_t ram_test(volatile uint32_t *buf)
 static bool test_step(volatile uint32_t *buf, int offset)
 {
     uint8_t measure = LATTICE_PLL_MEASURE2;
-    console_print(screen, "%c%d steps (%c%d.%03d ns): meas %02x, ",
+    console_print(screen, "%c%d (%c%d.%03d ns): meas %02x, ",
             offset < 0 ? '-' : '+', abs(offset), offset < 0 ? '-' : '+',
             (abs(offset) * 208) / 1000, (abs(offset) * 208) % 1000, measure);
     uint32_t errors = ram_test(buf);
@@ -129,10 +129,8 @@ static void run_test(void)
 {
     setup("\033\025** U2+L sys_clock Phase Test **\n\033\037");
 
-    console_print(screen, "Moves sys_clock in 0.208 ns steps\n"
-                          "and tests 4 MB of RAM at each step.\n"
-                          "Writes nothing to flash.\n"
-                          "If it hangs: power-cycle.\n\n");
+    console_print(screen, "Steps of 0.208 ns, 4 MB RAM test each.\n"
+                          "No flash writes. Hangs: power-cycle.\n");
 
     static const char *modes[] = { "Alternating: nearer limit", "Earlier only (-1, -2, ...)",
                                    "Later only (+1, +2, ...)" };
@@ -140,6 +138,12 @@ static void run_test(void)
     if ((mode < 0) || (mode > 2)) {
         return;
     }
+    // The choice box leaves its frame behind; clear the rows it used.
+    for (int y = 4; y < screen->get_size_y() - 3; y++) {
+        screen->move_cursor(0, y);
+        screen->repeat(' ', screen->get_size_x());
+    }
+    screen->move_cursor(0, 4);
     console_print(screen, "%s\n", modes[mode]);
 
     volatile uint32_t *buf = (volatile uint32_t *)malloc(TEST_WORDS * sizeof(uint32_t));
@@ -178,12 +182,12 @@ static void run_test(void)
     test_step(buf, 0);
 
     if (failed) {
-        console_print(screen, "\n\033\025First failure at %c%d steps.\033\037\n", failed < 0 ? '-' : '+', abs(failed));
+        console_print(screen, "\033\025Failed at %c%d. ", failed < 0 ? '-' : '+', abs(failed));
     } else {
-        console_print(screen, "\n\033\025No failure up to %d steps.\033\037\n", MAX_STEPS);
+        console_print(screen, "\033\025None failed to %d. ", MAX_STEPS);
     }
-    console_print(screen, "Margin: %d steps (%d.%03d ns)\n", margin, (margin * 208) / 1000, (margin * 208) % 1000);
-    console_print(screen, "\nPlease take a photo, then power-cycle.\n");
+    console_print(screen, "Margin %d (%d.%03d ns)\033\037\n", margin, (margin * 208) / 1000, (margin * 208) % 1000);
+    console_print(screen, "Please take a photo, then power-cycle.\n");
     free((void *)buf);
 }
 
