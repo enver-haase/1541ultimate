@@ -136,9 +136,9 @@ static void run_test(void)
                           "Dots stop = hung there. Power-cycle.\n");
 
     static const char *modes[] = { "Alternating: nearer limit", "Earlier only (-1, -2, ...)",
-                                   "Later only (+1, +2, ...)", "Earlier from -5 (-5, -6, ...)" };
-    int mode = user_interface->choice("Which way?", modes, 4);
-    if ((mode < 0) || (mode > 3)) {
+                                   "Later only (+1, +2, ...)" };
+    int mode = user_interface->choice("Which way?", modes, 3);
+    if ((mode < 0) || (mode > 2)) {
         return;
     }
     // The choice box leaves its frame behind; clear the rows it used.
@@ -159,15 +159,8 @@ static void run_test(void)
     bool ok = test_step(buf, 0);
     int failed = 0;     // 0: no step failed within MAX_STEPS
     int margin = 0;     // largest distance that passed on every side tried
-    int first = 1;
     int last = (mode == 0) ? MAX_ALTERNATE : MAX_STEPS;
-    if (mode == 3) {
-        // For a build whose near steps are already known: -1 to -4 are passed over, not tested
-        first = 5;
-        margin = 4;
-        console_print(screen, "-1 to -4 not tested.\n");
-    }
-    for (int distance = first; ok && (distance <= last); distance++) {
+    for (int distance = 1; ok && (distance <= last); distance++) {
         for (int side = 0; ok && (side < 2); side++) {
             int target;
             if (mode == 0) {
